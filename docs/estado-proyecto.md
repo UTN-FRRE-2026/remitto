@@ -119,7 +119,9 @@ HU1, HU2 y HU4 a HU7 llegaron con el scaffold inicial. Integrado no significa qu
     - la búsqueda por nombre y el lector tipo teclado siguen funcionando;
     - la salida descuenta lo escaneado;
     - 375 px sin desplazamiento horizontal, escritorio y sin errores de consola.
-- **Códigos del seed:** son ficticios y su dígito verificador EAN no es válido, así que una cámara no los lee. No se cambiaron porque HU22, el contrato OpenAPI y sus pruebas los usan. Para la demo, cargar en un producto el código real de un envase.
+- **Códigos del seed:** son ficticios.
+  - Los de la gaseosa (`7790001000012`) y la yerba (`7790001000029`) no tienen un dígito verificador EAN válido, así que un EAN-13 impreso con esos números no se lee. No se cambiaron porque HU22, el contrato OpenAPI y sus pruebas los usan; impresos en Code 128 sí se leen.
+  - Desde el 29/11 (rama `chore/seed-codigos-barras`, sin integrar), los otros siete productos traen EAN-13 válidos, de `7790001000033` a `7790001000095`. Volver a correr el seed se los carga a una base ya sembrada, sin pisar un código existente.
 - **No probado:** en un celular real (Android o iPhone), en producción (la cámara exige HTTPS) y con códigos impresos reales.
 
 ## Revisión de HU25, HU26 y HU31 (15/11/2026, sobre `e31ec10`)

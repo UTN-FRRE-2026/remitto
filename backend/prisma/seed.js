@@ -63,16 +63,18 @@ async function main() {
   }
 
   // --- Productos (RF2.1) con el stock de la maqueta ---
+  // Códigos ficticios. Los dos primeros se usan en pruebas, el OpenAPI y el
+  // README; los demás son EAN-13 válidos, para probar el escáner (HU30).
   const productos = [
     { nombre: 'Gaseosa cola 500 ml', categoria: 'Bebidas', stockActual: 58, stockMinimo: 24, stockDeseado: 72, codigoBarras: '7790001000012' },
-    { nombre: 'Alfajor triple chocolate', categoria: 'Golosinas', stockActual: 5, stockMinimo: 10, stockDeseado: 30 },
+    { nombre: 'Alfajor triple chocolate', categoria: 'Golosinas', stockActual: 5, stockMinimo: 10, stockDeseado: 30, codigoBarras: '7790001000033' },
     { nombre: 'Yerba mate con palo 1 kg', categoria: 'Almacén', stockActual: 0, stockMinimo: 8, stockDeseado: 24, codigoBarras: '7790001000029' },
-    { nombre: 'Papas fritas clásicas 80 g', categoria: 'Snacks', stockActual: 18, stockMinimo: 12, stockDeseado: 36 },
-    { nombre: 'Leche entera 1 l', categoria: 'Lácteos', stockActual: 3, stockMinimo: 12, stockDeseado: 36 },
-    { nombre: 'Galletitas rellenas chocolate 118 g', categoria: 'Galletitas', stockActual: 42, stockMinimo: 15, stockDeseado: 48 },
-    { nombre: 'Agua sin gas 1,5 l', categoria: 'Bebidas', stockActual: 27, stockMinimo: 18, stockDeseado: 48 },
-    { nombre: 'Aceite de girasol 900 ml', categoria: 'Almacén', stockActual: 2, stockMinimo: 6, stockDeseado: 18 },
-    { nombre: 'Pan lactal grande', categoria: 'Almacén', stockActual: 0, stockMinimo: 6, stockDeseado: 18 },
+    { nombre: 'Papas fritas clásicas 80 g', categoria: 'Snacks', stockActual: 18, stockMinimo: 12, stockDeseado: 36, codigoBarras: '7790001000040' },
+    { nombre: 'Leche entera 1 l', categoria: 'Lácteos', stockActual: 3, stockMinimo: 12, stockDeseado: 36, codigoBarras: '7790001000057' },
+    { nombre: 'Galletitas rellenas chocolate 118 g', categoria: 'Galletitas', stockActual: 42, stockMinimo: 15, stockDeseado: 48, codigoBarras: '7790001000064' },
+    { nombre: 'Agua sin gas 1,5 l', categoria: 'Bebidas', stockActual: 27, stockMinimo: 18, stockDeseado: 48, codigoBarras: '7790001000071' },
+    { nombre: 'Aceite de girasol 900 ml', categoria: 'Almacén', stockActual: 2, stockMinimo: 6, stockDeseado: 18, codigoBarras: '7790001000088' },
+    { nombre: 'Pan lactal grande', categoria: 'Almacén', stockActual: 0, stockMinimo: 6, stockDeseado: 18, codigoBarras: '7790001000095' },
   ];
 
   // HU11: el stock inicial entra como movimiento (AJUSTE / RECUENTO), así
@@ -81,7 +83,14 @@ async function main() {
   for (const prod of productos) {
     const { categoria, stockActual, ...resto } = prod;
     const yaExiste = await prisma.producto.findFirst({ where: { nombre: resto.nombre } });
-    if (!yaExiste) {
+    if (yaExiste) {
+      // Una base sembrada antes de agregar los códigos los recibe, sin pisar
+      // uno ya cargado ni repetir un código que use otro producto.
+      if (!yaExiste.codigoBarras && resto.codigoBarras) {
+        const enUso = await prisma.producto.findUnique({ where: { codigoBarras: resto.codigoBarras } });
+        if (!enUso) await prisma.producto.update({ where: { id: yaExiste.id }, data: { codigoBarras: resto.codigoBarras } });
+      }
+    } else {
       await prisma.$transaction(async (tx) => {
         const creado = await tx.producto.create({
           data: { ...resto, stockActual: 0, categoriaId: categorias[categoria] },
