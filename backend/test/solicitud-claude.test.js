@@ -59,6 +59,25 @@ function objetosAbiertos(nodo, ruta = '$') {
   const malos = tipos.includes('object') && nodo.additionalProperties !== false ? [ruta] : [];
   for (const [k, hijo] of Object.entries(nodo.properties ?? {})) malos.push(...objetosAbiertos(hijo, `${ruta}.${k}`));
   if (nodo.items) malos.push(...objetosAbiertos(nodo.items, `${ruta}[]`));
+  (nodo.anyOf ?? []).forEach((rama, i) => malos.push(...objetosAbiertos(rama, `${ruta}|${i}`)));
+  return malos;
+}
+
+// Reglas que Claude rechaza con 400: listas de tipos con enum (no se envían
+// listas de tipos), valores del enum de otro tipo, y anyOf junto a type o
+// properties en el mismo objeto.
+function incompatibles(nodo, ruta = '$') {
+  if (!nodo || typeof nodo !== 'object') return [];
+  const malos = [];
+  if (Array.isArray(nodo.type)) malos.push(`${ruta}: lista de tipos`);
+  if (nodo.anyOf && ('type' in nodo || 'properties' in nodo)) malos.push(`${ruta}: anyOf con type o properties`);
+  if (Array.isArray(nodo.enum) && typeof nodo.type === 'string') {
+    const deOtroTipo = nodo.enum.filter((v) => !(nodo.type === 'number' ? typeof v === 'number' : nodo.type === 'integer' ? Number.isInteger(v) : nodo.type === 'null' ? v === null : typeof v === nodo.type));
+    if (deOtroTipo.length) malos.push(`${ruta}: enum con valores de otro tipo`);
+  }
+  for (const [k, hijo] of Object.entries(nodo.properties ?? {})) malos.push(...incompatibles(hijo, `${ruta}.${k}`));
+  if (nodo.items) malos.push(...incompatibles(nodo.items, `${ruta}[]`));
+  (nodo.anyOf ?? []).forEach((rama, i) => malos.push(...incompatibles(rama, `${ruta}|${i}`)));
   return malos;
 }
 
@@ -73,6 +92,7 @@ function contar(nodo, cuenta = { opcionales: 0, uniones: 0 }) {
     contar(hijo, cuenta);
   }
   if (nodo.items) contar(nodo.items, cuenta);
+  for (const rama of nodo.anyOf ?? []) contar(rama, cuenta);
   return cuenta;
 }
 
@@ -131,12 +151,27 @@ test('los esquemas enviados cumplen las reglas de la salida estructurada de Clau
     const enviado = claude.paraClaude(esquema);
     assert.deepEqual(objetosAbiertos(enviado), [], 'todo objeto lleva additionalProperties: false');
     assert.ok(!JSON.stringify(enviado).includes('propertyOrdering'), 'propertyOrdering es solo de Gemini');
+    assert.deepEqual(incompatibles(enviado), []);
     const { opcionales, uniones } = contar(enviado);
     assert.ok(opcionales <= 24, `opcionales: ${opcionales}`);
     assert.ok(uniones <= 16, `uniones: ${uniones}`);
   }
   // El esquema original (el de Gemini) no se modifica.
   assert.ok('propertyOrdering' in ESQUEMA_PLAN.properties.argumentos);
+  assert.deepEqual(ESQUEMA_PLAN.properties.herramienta.type, ['string', 'null']);
+});
+
+test('plan del asistente: los campos que admiten null pasan a anyOf (Claude rechaza enum con lista de tipos)', () => {
+  const { properties: p } = claude.paraClaude(ESQUEMA_PLAN);
+  const nombres = ESQUEMA_PLAN.properties.herramienta.enum.filter((v) => v !== null);
+  assert.deepEqual(p.herramienta, { anyOf: [{ type: 'string', enum: nombres }, { type: 'null' }] });
+  assert.deepEqual(p.mensaje, { anyOf: [{ type: 'string' }, { type: 'null' }] });
+  const [objeto, nulo] = p.argumentos.anyOf;
+  assert.equal(objeto.type, 'object');
+  assert.equal(objeto.additionalProperties, false);
+  assert.deepEqual(Object.keys(objeto.properties), ['producto', 'periodo', 'soloVentas', 'limite', 'minimoPorcentaje']);
+  assert.equal(objeto.properties.periodo.additionalProperties, false);
+  assert.deepEqual(nulo, { type: 'null' });
 });
 
 test('asistente: el planificador usa el adaptador de Claude con su esquema', async () => {
