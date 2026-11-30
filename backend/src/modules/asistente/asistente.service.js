@@ -67,7 +67,13 @@ async function obtenerPlan(pregunta, d, vence, traza) {
     try {
       respuesta = await planificar(d.adaptador, { pregunta, hoy: d.hoy, timeoutMs: restante });
     } catch (err) {
-      traza.planificador.intentos.push({ ms: d.reloj() - t0, error: err.codigo ?? 'ERROR_INTERNO' });
+      // El detalle del proveedor (status, code, message) ya viene saneado por
+      // traducirErrorSdk: sin claves ni datos en base64.
+      traza.planificador.intentos.push({
+        ms: d.reloj() - t0,
+        error: err.codigo ?? 'ERROR_INTERNO',
+        ...(err.proveedor ? { proveedor: err.proveedor } : {}),
+      });
       if (err.codigo === 'DEMORA') throw new Falla('TIEMPO');
       throw new Falla('PROVEEDOR', `El servicio de IA no respondió: ${mensajeDe(err.codigo)}`);
     }

@@ -31,6 +31,27 @@ const MAX_TOKENS_PLAN = 4000;
 // La salida estructurada de Claude exige additionalProperties: false en cada
 // objeto y no conoce propertyOrdering (propio de Gemini). Claude respeta el
 // orden de las propiedades del esquema, con las obligatorias primero.
+// Tampoco acepta un enum junto a una lista de tipos (["string", "null"]):
+// responde 400 «Enum value ... does not match declared type» (comprobado con
+// Claude real el 29/11/2026). Por eso cada lista de tipos pasa a anyOf, con
+// una rama por tipo y los valores del enum que corresponden a cada una.
+const TIPO_DE_VALOR = (v) => (v === null ? 'null' : Number.isInteger(v) ? 'integer' : typeof v);
+const valorEsDelTipo = (v, tipo) => TIPO_DE_VALOR(v) === tipo || (tipo === 'number' && typeof v === 'number');
+// Claves que solo tienen sentido en la rama de su tipo.
+const CLAVES_DE_TIPO = { object: ['properties', 'required', 'additionalProperties'], array: ['items'] };
+const TODAS_DE_TIPO = Object.values(CLAVES_DE_TIPO).flat();
+
+function ramaDeTipo(nodo, tipo) {
+  const rama = { type: tipo };
+  for (const clave of CLAVES_DE_TIPO[tipo] ?? []) if (clave in nodo) rama[clave] = nodo[clave];
+  if (Array.isArray(nodo.enum)) {
+    const valores = nodo.enum.filter((v) => valorEsDelTipo(v, tipo));
+    if (tipo !== 'null') rama.enum = valores;
+  }
+  if (tipo === 'object') rama.additionalProperties = false;
+  return rama;
+}
+
 export function paraClaude(nodo) {
   if (Array.isArray(nodo)) return nodo.map(paraClaude);
   if (!nodo || typeof nodo !== 'object') return nodo;
@@ -43,8 +64,14 @@ export function paraClaude(nodo) {
       copia[clave] = paraClaude(valor);
     }
   }
-  const tipos = Array.isArray(copia.type) ? copia.type : [copia.type];
-  if (tipos.includes('object')) copia.additionalProperties = false;
+  if (Array.isArray(copia.type)) {
+    // anyOf no puede convivir con type ni properties en el mismo objeto; las
+    // anotaciones (description) quedan afuera.
+    const { type: tipos, enum: _enum, ...resto } = copia;
+    const anotaciones = Object.fromEntries(Object.entries(resto).filter(([k]) => !TODAS_DE_TIPO.includes(k)));
+    return { ...anotaciones, anyOf: tipos.map((t) => ramaDeTipo(copia, t)) };
+  }
+  if (copia.type === 'object') copia.additionalProperties = false;
   return copia;
 }
 
